@@ -8,5 +8,7 @@ $route['translate_uri_dashes'] = FALSE;
 // API ROUTE
 // $route['api/signin'] = 'api/signin/index';
 // $route['api/signup'] = 'api/signin/index';
-$route['api/oauth/callback'] = 'OAuthController/handleCallback';
+$route['oauth'] = 'OAuth/index';
+$route['oauth/callback'] = 'OAuth/callback';
+$route['api/oauth/callback'] = 'OAuth/callback';
 $route['unsubscribe'] = 'api/unsubscribe/index';

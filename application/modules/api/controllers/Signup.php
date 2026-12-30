@@ -71,49 +71,7 @@ public function __construct()
 
                     if ($this->Crud_model->insert_data_new('users', $arr)) {
 
-                        // Load and configure email
-
-                        $this->load->library('email');
-
-
-
-                        $config = [
-
-                            'protocol' => 'smtp',
-
-                            'smtp_host' => 'smtp.gmail.com',
-
-                            'smtp_port' => 465,
-
-                            'smtp_user' => 'info@carolieto.it',
-
-                            'smtp_pass' => 'qnubcvrtprpmjwgc', // Use Gmail App Password
-
-                            'smtp_crypto' => 'ssl',
-
-                            'mailtype' => 'html',
-
-                            'charset' => 'utf-8',
-
-                            'newline' => "\r\n",
-
-                            'smtp_timeout' => 10,
-
-                            'validation' => TRUE,
-
-                        ];
-
-
-
-                        $this->email->initialize($config);
-
-                        $this->email->from('info@carolieto.it', 'Carolieto');
-
-                        $this->email->to($email);
-
-                        $this->email->subject('Email Verification Code');
-
-
+                        $subject = 'Email Verification Code';
 
                         $message = '
 
@@ -161,15 +119,10 @@ public function __construct()
 
                         </html>';
 
+                        // Send email via Gmail API (HTTPS port 443)
+                        $mail = $this->send_gmail_email($email, $subject, $message);
 
-
-                        $this->email->message($message);
-
-
-
-                        // Send email
-
-                        if ($this->email->send()) {
+                        if ($mail['sent']) {
 
                             echo json_encode([
 
@@ -185,7 +138,7 @@ public function __construct()
 
                                 'status' => 'error',
 
-                                'message' => 'Verification code could not be sent. ' . $this->email->print_debugger(['headers'])
+                                'message' => 'Verification code could not be sent. ' . $mail['error']
 
                             ]);
 
@@ -244,6 +197,95 @@ public function __construct()
 
 
 
+
+    private function send_gmail_email($to, $subject, $html)
+    {
+        $credentials_path = APPPATH . 'config/credentials.json';
+        $token_path = APPPATH . 'config/token.json';
+
+        if (!file_exists($credentials_path) || !file_exists($token_path)) {
+            return array(
+                'sent' => false,
+                'error' => 'Gmail API credentials.json or token.json is missing.'
+            );
+        }
+
+        $access_token = json_decode(file_get_contents($token_path), true);
+        if (!is_array($access_token) || empty($access_token['access_token'])) {
+            return array(
+                'sent' => false,
+                'error' => 'Invalid Gmail API token.json. Please re-authorize via /oauth.'
+            );
+        }
+
+        try {
+            require_once FCPATH . 'vendor/autoload.php';
+
+            $client = new Google_Client();
+            $client->setAuthConfig($credentials_path);
+            $client->addScope(Google_Service_Gmail::GMAIL_SEND);
+            $client->setAccessType('offline');
+            $client->setAccessToken($access_token);
+
+            if ($client->isAccessTokenExpired()) {
+                $refresh_token = $client->getRefreshToken();
+                if (empty($refresh_token) && !empty($access_token['refresh_token'])) {
+                    $refresh_token = $access_token['refresh_token'];
+                }
+
+                if (empty($refresh_token)) {
+                    return array(
+                        'sent' => false,
+                        'error' => 'Gmail API token expired and no refresh token is available. Please re-authorize via /oauth.'
+                    );
+                }
+
+                $new_token = $client->fetchAccessTokenWithRefreshToken($refresh_token);
+                if (isset($new_token['error'])) {
+                    $err = isset($new_token['error_description']) ? $new_token['error_description'] : $new_token['error'];
+                    return array(
+                        'sent' => false,
+                        'error' => 'Failed to refresh Gmail token: ' . $err
+                    );
+                }
+
+                if (empty($new_token['refresh_token'])) {
+                    $new_token['refresh_token'] = $refresh_token;
+                }
+
+                file_put_contents($token_path, json_encode($new_token));
+            }
+
+            $to = str_replace(array("\r", "\n"), '', trim((string) $to));
+            $subject = str_replace(array("\r", "\n"), '', (string) $subject);
+            $from_email = 'info@carolieto.it';
+            $from_name = 'Carolieto';
+            $encoded_subject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
+
+            $raw_message  = "From: " . $from_name . " <" . $from_email . ">\r\n";
+            $raw_message .= "To: " . $to . "\r\n";
+            $raw_message .= "Subject: " . $encoded_subject . "\r\n";
+            $raw_message .= "MIME-Version: 1.0\r\n";
+            $raw_message .= "Content-Type: text/html; charset=UTF-8\r\n";
+            $raw_message .= "Content-Transfer-Encoding: base64\r\n\r\n";
+            $raw_message .= chunk_split(base64_encode($html));
+
+            $encoded_message = rtrim(strtr(base64_encode($raw_message), '+/', '-_'), '=');
+
+            $service = new Google_Service_Gmail($client);
+            $gmail_message = new Google_Service_Gmail_Message();
+            $gmail_message->setRaw($encoded_message);
+
+            $service->users_messages->send('me', $gmail_message);
+
+            return array('sent' => true, 'error' => '');
+        } catch (Exception $e) {
+            return array(
+                'sent' => false,
+                'error' => $e->getMessage()
+            );
+        }
+    }
 
     private function generate_random_number_as_string($length = 6)
 
@@ -305,34 +347,6 @@ public function __construct()
 
                     if ($this->Crud_model->update_data('users', $arrup, $arr) == true) {
 
-                        $this->load->library('email');
-
-                        $config = [
-
-                            'protocol' => 'smtp',
-
-                            'smtp_host' => 'smtp.gmail.com',
-
-                            'smtp_port' => 465,
-
-                            'smtp_user' => 'info@carolieto.it',
-
-                            'smtp_pass' => 'qnubcvrtprpmjwgc', // Use Gmail App Password
-
-                            'smtp_crypto' => 'ssl',
-
-                            'mailtype' => 'html',
-
-                            'charset' => 'utf-8',
-
-                            'newline' => "\r\n",
-
-                            'smtp_timeout' => 10,
-
-                            'validation' => TRUE,
-
-                        ];
-
                         $html = '
 
                                     <!DOCTYPE html>
@@ -377,55 +391,16 @@ public function __construct()
 
                                     </html>';
 
+                        // Send email via Gmail API (HTTPS port 443)
+                        $mail = $this->send_gmail_email($arr['email_id'], 'Email verification code', $html);
 
-
-                        // $config['protocol'] = 'smtp';
-
-                        // $config['smtp_host'] = 'smtp.gmail.com';
-
-                        // $config['smtp_port'] = '465';
-
-                        // $config['smtp_timeout'] = '7';
-
-                        // $config['smtp_user'] = 'info@carolieto.it';
-
-                        // $config['smtp_pass'] = 'Mandeep@123';
-
-                        // $config['charset'] = 'utf-8';
-
-                        // $config['newline'] = "\r\n";
-
-                        // $config['mailtype'] = 'html'; // or html
-                        
-                        // $config['validation'] = TRUE; // bool whether to validate email or not      
-
-
-
-                        $this->email->initialize($config);
-
-
-
-                        $this->email->from('info@carolieto.it');
-
-                        $this->email->to($arr['email_id']);
-
-                        $this->email->subject('Email verification code');
-
-                        $this->email->message($html);
-
-                        if ($this->email->send())
-
-                        // if(1)
-
-                        {
+                        if ($mail['sent']) {
 
                             echo json_encode(array('status' => 'success', 'message' => 'OTP has been sent to ' . $this->input->post('email_id')));
 
                         } else {
 
-                            echo $this->email->print_debugger();
-
-                            echo json_encode(array('status' => 'error', 'message' => 'Forgot Password code not send.'));
+                            echo json_encode(array('status' => 'error', 'message' => 'Forgot Password code not send. ' . $mail['error']));
 
                         }
 
